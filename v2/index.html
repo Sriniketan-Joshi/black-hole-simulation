@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Black Hole v2</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <canvas id="overlay"></canvas>
+    <div id="hud">
+      <div class="title">Black Hole v2 · Kerr ray tracer</div>
+      <div id="readout"></div>
+      <div class="hint">Drag to orbit · scroll to zoom · R reset · H hide UI</div>
+    </div>
+    <div id="panel">
+      <div class="section">Black hole</div>
+      <label class="row">
+        <span>Spin a</span>
+        <input id="spin" type="range" min="0" max="0.998" step="0.001" value="0" />
+        <output id="spin-value">0.000</output>
+      </label>
+      <label class="row check"><input id="show-shadow" type="checkbox" /> Exact shadow outline <kbd>B</kbd></label>
+
+      <div class="section">Disk</div>
+      <label class="row check"><input id="show-disk" type="checkbox" checked /> Show disk <kbd>K</kbd></label>
+      <label class="row">
+        <span>Orbit</span>
+        <select id="orbit-dir">
+          <option value="pro">Prograde (with spin)</option>
+          <option value="retro">Retrograde (against)</option>
+        </select>
+      </label>
+      <label class="row">
+        <span>Colour</span>
+        <select id="shading">
+          <option value="0">Physical (blackbody)</option>
+          <option value="1">v1 palette</option>
+        </select>
+      </label>
+      <label class="row">
+        <span>Model <kbd>T</kbd></span>
+        <select id="disk-model">
+          <option value="0">Thin sheet</option>
+          <option value="1">Thick glowing gas</option>
+        </select>
+      </label>
+      <label class="row" id="aspect-row">
+        <span title="Scale height H divided by radius R">Thickness</span>
+        <input id="aspect" type="range" min="0.02" max="0.3" step="0.01" value="0.08" />
+        <output id="aspect-value">0.08</output>
+      </label>
+      <label class="row" id="tau-row">
+        <span title="Optical depth straight through the disk: below 1 mostly see-through, above 3 mostly opaque">Opacity &tau;</span>
+        <input id="tau" type="range" min="-1" max="1.5" step="0.01" value="0.477" />
+        <output id="tau-value">3.0</output>
+      </label>
+      <label class="row" id="tpeak-row">
+        <span title="Peak temperature of a non-spinning disk at the same accretion rate">Temperature</span>
+        <input id="tpeak" type="range" min="2000" max="30000" step="100" value="4000" />
+        <output id="tpeak-value">4000 K</output>
+      </label>
+
+      <div class="section">Image</div>
+      <label class="row">
+        <span>Brightness</span>
+        <input id="bright" type="range" min="-2" max="2" step="0.05" value="0" />
+        <output id="bright-value">×1.00</output>
+      </label>
+      <label class="row">
+        <span>Bloom</span>
+        <input id="bloom" type="range" min="0" max="1" step="0.05" value="0.35" />
+        <output id="bloom-value">0.35</output>
+      </label>
+      <label class="row">
+        <span title="Samples per pixel averaged once the camera stops">Samples</span>
+        <select id="samples">
+          <option value="1">1 (fastest)</option>
+          <option value="4">4</option>
+          <option value="16">16</option>
+          <option value="64">64 (smoothest)</option>
+        </select>
+      </label>
+      <label class="row">
+        <span>View <kbd>D</kbd></span>
+        <select id="view-mode">
+          <option value="0">Image</option>
+          <option value="1">Ray outcome</option>
+          <option value="2">Steps per ray</option>
+          <option value="3">Drift in H</option>
+        </select>
+      </label>
+      <div id="legend"></div>
+      <div class="buttons">
+        <button id="save-png" type="button">Save PNG</button>
+        <button id="copy-link" type="button">Copy link</button>
+        <a id="how-link" class="button-link" href="./how-it-works.html" target="_blank" rel="noopener">How it works</a>
+      </div>
+    </div>
+    <div id="error" hidden></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

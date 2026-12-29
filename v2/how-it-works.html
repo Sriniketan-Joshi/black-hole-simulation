@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>How it works · Black Hole v2</title>
+    <meta name="description" content="The physics behind a real-time ray tracer for a spinning (Kerr) black hole: light paths, the shadow, and a glowing accretion disk." />
+  </head>
+  <body>
+    <main>
+      <header>
+        <a class="back" href="./">← Back to the simulator</a>
+        <h1>How the black hole is drawn</h1>
+        <p class="lede">
+          Every pixel you see is a ray of light followed backwards through the curved spacetime of a
+          spinning black hole, computed on your graphics card for every pixel, many times a second. This page
+          explains the physics and the checks behind it.
+        </p>
+      </header>
+
+      <h2>1. What you are looking at</h2>
+      <ul>
+        <li><strong>The shadow:</strong> the dark region in the middle. Rays aimed there fall into the black hole, so no light comes back from those directions.</li>
+        <li><strong>The photon ring:</strong> the thin bright edge of the shadow. Light there has circled the hole one or more times before escaping.</li>
+        <li><strong>The accretion disk:</strong> hot gas orbiting the hole. Its far side appears bent up above the shadow (and its underside below it) because gravity bends the light coming from behind.</li>
+        <li><strong>One side brighter:</strong> gas moving towards you looks brighter and bluer, gas moving away dimmer and redder (relativistic Doppler beaming).</li>
+      </ul>
+      <p>
+        Units throughout: <span class="tex">G = c = 1</span> and the black hole's mass <span class="tex">M = 1</span>,
+        so distances are in units of <span class="tex">GM/c^2</span> (about 1.5 km for a black hole of one solar mass).
+      </p>
+
+      <h2>2. Tracing light backwards</h2>
+      <p>
+        A real camera collects light that started at the disk or the stars. Almost all of that light misses the
+        camera, so simulating it forwards would be hopeless. Instead, for each pixel we launch a ray <em>from</em>
+        the camera, follow it backwards in time, and see where it came from:
+      </p>
+      <ol>
+        <li>it hits the disk → the pixel gets the disk's colour there;</li>
+        <li>it falls through the event horizon → the pixel is black;</li>
+        <li>it escapes far away → the pixel gets the star field in the direction it leaves.</li>
+      </ol>
+      <p>
+        Each pixel's ray is independent, so the whole image is a single <em>fragment shader</em> (a small program the GPU
+        runs once per pixel, in parallel). The browser API is WebGL2; no 3D library is used.
+      </p>
+
+      <h2>3. The spacetime of a spinning black hole</h2>
+      <p>
+        A non-spinning black hole is described by the Schwarzschild metric; a spinning one by the <strong>Kerr</strong>
+        metric, with spin <span class="tex">a</span> between 0 and 1 (in units of <span class="tex">M</span>). The
+        metric is the rule that turns small coordinate steps into real distances and times. We write it in
+        <em>Kerr–Schild</em> coordinates <span class="tex">(t, x, y, z)</span>, where it is flat space plus one correction:
+      </p>
+      <div class="tex-block">g_{\mu\nu} = \eta_{\mu\nu} + f\, l_\mu l_\nu, \qquad f = \frac{2r^3}{r^4 + a^2 z^2}</div>
+      <div class="tex-block">l_\mu = \left(1,\; -\frac{r x - a y}{r^2 + a^2},\; -\frac{r y + a x}{r^2 + a^2},\; -\frac{z}{r}\right)</div>
+      <p>
+        Here <span class="tex">\eta_{\mu\nu}</span> is ordinary flat spacetime, and <span class="tex">r</span> is not simply
+        <span class="tex">\sqrt{x^2+y^2+z^2}</span> but the solution of
+        <span class="tex">r^4 - (x^2+y^2+z^2-a^2)\,r^2 - a^2 z^2 = 0</span>.
+      </p>
+      <p class="plain">
+        Far from the hole <span class="tex">f \to 0</span> and spacetime is flat. Close in, <span class="tex">f</span> grows
+        and bends everything. The <span class="tex">a</span> terms twist the correction around the spin axis: that twist
+        is <em>frame dragging</em>, space itself being dragged around by the spinning hole.
+      </p>
+      <p>
+        Why these coordinates? The more familiar Boyer–Lindquist coordinates blow up at the horizon and along the spin
+        axis, which would make the GPU produce garbage. Kerr–Schild coordinates are smooth everywhere outside the central
+        ring. There is one subtlety: the textbook form is smooth at the horizon only for light moving forwards in time.
+        Because our rays run backwards, we use the time-reversed (“outgoing”) form above. With the textbook form, backward
+        rays crawled towards the horizon without crossing it and left speckles inside the shadow.
+      </p>
+      <p>
+        The event horizon sits at <span class="tex">r_+ = 1 + \sqrt{1 - a^2}</span>: radius 2 for no spin, shrinking towards 1 as
+        the spin approaches its maximum.
+      </p>
+
+      <h2>4. Following a ray</h2>
+      <p>
+        Light follows the straightest possible paths in curved spacetime (null geodesics). A convenient way to compute them
+        is Hamilton's equations, the same ones used in classical mechanics, with position <span class="tex">x^\mu</span> and
+        momentum <span class="tex">p_\mu</span>:
+      </p>
+      <div class="tex-block">H = \tfrac12\, g^{\mu\nu} p_\mu p_\nu = 0, \qquad \frac{dx^\mu}{d\lambda} = \frac{\partial H}{\partial p_\mu}, \qquad \frac{dp_\mu}{d\lambda} = -\frac{\partial H}{\partial x^\mu}</div>
+      <p class="plain">
+        <span class="tex">H = 0</span> says “this is light” (it has no rest mass). The other two equations say how position and
+        momentum change along the ray: momentum changes where the metric changes, which is gravity. The parameter
+        <span class="tex">\lambda</span> just labels points along the ray.
+      </p>
+      <p>
+        The inverse metric has the same simple shape, <span class="tex">g^{\mu\nu} = \eta^{\mu\nu} - f\, l^\mu l^\nu</span>,
+        so the derivatives can be written out by hand. The shader integrates them with fourth-order Runge–Kutta (RK4), taking
+        steps of <span class="tex">0.01\,r</span>: small near the hole, where paths bend sharply, and large far away.
+      </p>
+      <p>
+        Two quantities are conserved exactly along every ray, which gives a built-in error check: the energy
+        <span class="tex">E = -p_t</span>, and the angular momentum about the spin axis
+        <span class="tex">L_z = x p_y - y p_x</span>. Their ratio <span class="tex">\xi = L_z/E</span> is needed for the redshift
+        below. <span class="tex">H</span> itself should stay at zero; the “Drift in H” debug view colours each pixel by how
+        far it wandered.
+      </p>
+      <p class="try">Try it: <a href="./?view=3&spin=0.9">the drift view at spin 0.9</a> (blue means negligible error).</p>
+
+      <h3>The camera</h3>
+      <p>
+        The camera hovers at a fixed position (by default 60 M away). In curved space “straight ahead” and “to the right” have to be
+        built with the local metric, not the flat-space formulas, so the camera's four directions (its <em>tetrad</em>) are made
+        orthonormal with Gram–Schmidt using <span class="tex">g_{\mu\nu}</span> at its position. Each pixel's direction is combined
+        from them and turned into the ray's starting momentum.
+      </p>
+
+      <h2>5. The shadow and why it becomes D-shaped</h2>
+      <p>
+        Around a black hole there is a region where light can orbit in circles (unstable ones: a tiny nudge sends the light
+        in or out). Rays that just graze these orbits form the edge of the shadow. For no spin there is one such radius,
+        <span class="tex">r = 3</span>, and the shadow is a circle of radius <span class="tex">\sqrt{27} \approx 5.2</span> as seen from far away.
+      </p>
+      <p>
+        With spin, light orbiting <em>with</em> the rotation is helped along by frame dragging and can orbit closer in (down to
+        <span class="tex">r = 1</span> as <span class="tex">a \to 1</span>), while light orbiting against it is pushed out (up to
+        <span class="tex">r = 4</span>). In 1973 James Bardeen worked out the exact edge: each orbit radius <span class="tex">r</span>
+        in that range gives one point of the outline, through
+      </p>
+      <div class="tex-block">\xi = \frac{r^2(3-r) - a^2(r+1)}{a(r-1)}, \qquad \eta = \frac{r^3\left[4a^2 - r(r-3)^2\right]}{a^2 (r-1)^2}</div>
+      <div class="tex-block">\alpha = -\frac{\xi}{\sin\theta}, \qquad \beta = \pm\sqrt{\eta + a^2\cos^2\theta - \xi^2\cot^2\theta}</div>
+      <p class="plain">
+        <span class="tex">\xi</span> and <span class="tex">\eta</span> are the conserved quantities of a light ray on that orbit;
+        <span class="tex">(\alpha, \beta)</span> is where it appears on the sky of an observer at inclination
+        <span class="tex">\theta</span> from the spin axis. Co-rotating orbits are smaller, so one side of the outline is pulled
+        in and flattened: the D shape. It is flattest seen edge-on (<span class="tex">\theta = 90^\circ</span>) and stays round
+        seen along the spin axis.
+      </p>
+      <p>
+        The simulator never uses these formulas to draw the shadow; the shadow comes purely from tracing rays. Bardeen's curve
+        is an independent check, drawn as an outline with <strong>B</strong>.
+      </p>
+      <p class="try">Try it: <a href="./?spin=0.998&inc=90&nodisk&shadow">spin 0.998, edge-on, no disk, exact outline on</a>.</p>
+
+      <h2>6. The disk</h2>
+      <h3>Where it starts</h3>
+      <p>
+        Gas can orbit on stable circles only down to the <strong>innermost stable circular orbit</strong> (ISCO); inside it, gas plunges
+        into the hole within a few orbits, so the visible disk starts there:
+      </p>
+      <div class="tex-block">Z_1 = 1 + (1-a^2)^{1/3}\left[(1+a)^{1/3} + (1-a)^{1/3}\right], \quad Z_2 = \sqrt{3a^2 + Z_1^2}</div>
+      <div class="tex-block">r_\text{ISCO} = 3 + Z_2 \mp \sqrt{(3 - Z_1)(3 + Z_1 + 2Z_2)}</div>
+      <p class="plain">
+        Minus sign: a disk orbiting the same way as the hole spins (prograde). Plus sign: the opposite way (retrograde). With no spin
+        <span class="tex">r_\text{ISCO} = 6</span>; at <span class="tex">a = 0.998</span> it moves in to 1.24 for a prograde disk and out
+        to 9.0 for a retrograde one. Watch the inner edge move as you drag the spin slider.
+      </p>
+
+      <h3>How bright and how hot</h3>
+      <p>
+        As gas spirals in, it loses orbital energy, which friction turns into heat. Each ring of the disk glows like a blackbody, with the
+        flux (power per area) given by the Page–Thorne formula for a thin disk around a Kerr black hole:
+      </p>
+      <div class="tex-block">F(r) = \frac{\dot M}{4\pi r}\, \frac{-\,d\Omega/dr}{(E - \Omega L)^2} \int_{r_\text{ISCO}}^{r} (E - \Omega L)\, \frac{dL}{dr'}\, dr'</div>
+      <p>
+        where <span class="tex">E</span>, <span class="tex">L</span> and <span class="tex">\Omega</span> are the energy, angular momentum and angular
+        speed of gas on a circular orbit at radius <span class="tex">r</span> (prograde case):
+      </p>
+      <div class="tex-block">\Omega = \frac{1}{r^{3/2} + a}, \quad E = \frac{r^{3/2} - 2r^{1/2} + a}{r^{3/4}\sqrt{r^{3/2} - 3r^{1/2} + 2a}}, \quad L = \frac{r^2 - 2a r^{1/2} + a^2}{r^{3/4}\sqrt{r^{3/2} - 3r^{1/2} + 2a}}</div>
+      <p class="plain">
+        The integral adds up the energy released by all the gas between the ISCO and radius <span class="tex">r</span>. The flux is zero at
+        the ISCO (no friction holds the gas there), peaks a little further out, and falls off as <span class="tex">r^{-3}</span> far away.
+        The temperature follows from Stefan–Boltzmann, <span class="tex">\sigma T^4 = F</span>.
+      </p>
+      <p>
+        The fraction of the infalling mass's energy <span class="tex">mc^2</span> turned into light is <span class="tex">1 - E_\text{ISCO}</span>:
+        5.7% with no spin, 32% at <span class="tex">a = 0.998</span>. Nuclear fusion manages about 0.7%. The simulator checks this
+        numerically: integrating the flux over the whole disk gives back exactly this fraction.
+      </p>
+
+      <h3>Colour and redshift</h3>
+      <p>
+        Light from the disk is shifted in frequency by two effects at once: gravity (climbing out of the hole's pull) and motion
+        (near the ISCO the gas orbits at half the speed of light or more). Both are captured by one exact factor:
+      </p>
+      <div class="tex-block">g = \frac{\nu_\text{seen}}{\nu_\text{emitted}} = \frac{1}{u^t\,(1 - \Omega\,\xi)}, \qquad u^t = \frac{r^{3/2} + a}{r^{3/4}\sqrt{r^{3/2} - 3r^{1/2} + 2a}}</div>
+      <p class="plain">
+        <span class="tex">u^t</span> is how much time passes far away for each tick of the gas's own clock: gravity and speed both slow the
+        gas's clock, which lowers the frequency. <span class="tex">1 - \Omega\xi</span> is the Doppler part: <span class="tex">\xi</span> is the ray's
+        conserved angular momentum, positive for light leaving gas that moves towards the camera. A small extra factor converts from “seen far
+        away” to “seen by the hovering camera”.
+      </p>
+      <p>
+        A blackbody at temperature <span class="tex">T</span> seen with shift <span class="tex">g</span> looks exactly like a blackbody at
+        <span class="tex">gT</span>, colour and brightness both. So each disk pixel is coloured as a blackbody at <span class="tex">gT</span>:
+        Planck's law is converted to perceived colour (CIE colour-matching functions) and then to screen RGB. No colour palette is invented.
+      </p>
+      <p class="try">Try it: <a href="./?spin=0.9">spin 0.9</a>, then switch the disk to retrograde in the panel.</p>
+
+      <h2>7. The thick, glowing disk</h2>
+      <p>
+        The thin disk is an infinitely thin glowing sheet. Real disks have thickness and can be partly transparent. The thick model fills a
+        slab of gas whose density falls off with height as <span class="tex">e^{-z^2/2H^2}</span>, with scale height
+        <span class="tex">H</span> a fixed fraction of the radius (the Thickness slider, <span class="tex">H/R</span>). The Opacity slider sets
+        <span class="tex">\tau</span>, the optical depth straight through the disk: below 1 you see through it, above about 3 it is opaque.
+      </p>
+      <p>
+        Along the ray, each small step absorbs some of the light from behind and adds its own glow. If a step has optical depth
+        <span class="tex">\Delta\tau</span> and the gas there glows like a blackbody of brightness <span class="tex">S</span> (seen at temperature
+        <span class="tex">gT</span>, as above), the light reaching the camera is
+      </p>
+      <div class="tex-block">I = \sum_{\text{steps } i} S_i \left(1 - e^{-\Delta\tau_i}\right) e^{-(\Delta\tau_1 + \dots + \Delta\tau_{i-1})} \; + \; I_\text{behind}\, e^{-\tau_\text{total}}</div>
+      <p class="plain">
+        Each step contributes its own glow, dimmed by everything between it and the camera. Whatever lies behind the gas (stars, the far side
+        of the disk, the photon ring) shows through dimmed by the total optical depth.
+      </p>
+      <p>
+        The optical depth must be measured in the gas's own frame, because the gas is moving fast: for a step <span class="tex">d\lambda</span>,
+        <span class="tex">\Delta\tau = \alpha\, (E_\text{gas})\, d\lambda</span>, where <span class="tex">\alpha</span> is the absorption per unit
+        length and <span class="tex">E_\text{gas} = u^t(1 - \Omega\xi) = 1/g</span> is the photon's energy measured by the gas. The gas is assumed
+        to orbit on cylinders about the spin axis with the same angular speed as the thin disk at that radius, and to have the thin disk's
+        temperature at all heights.
+      </p>
+      <p>
+        Check: making the thick disk opaque and thinner and thinner should give back the thin disk. Seen nearly face-on, an opaque disk with
+        <span class="tex">H/R = 0.02</span> matches the thin disk to about 1/255 per pixel on average. At grazing angles the difference halves
+        each time <span class="tex">H</span> is halved, as it should: the glowing surface sits slightly above the midplane, and that offset
+        shrinks with <span class="tex">H</span>.
+      </p>
+      <p class="try">
+        Try it: <a href="./?spin=0.6&inc=80&thick&tau=0.6&hr=0.12&bright=0.5">a see-through disk</a>, where you can see the full photon
+        ring through the gas, or <a href="./?spin=0.6&inc=80&thick&bright=0.5">an opaque puffy one</a>.
+      </p>
+
+      <h2>8. From radiance to the screen</h2>
+      <ul>
+        <li><strong>Progressive rendering:</strong> while you drag, frames are traced at half resolution with coarser steps. Once you stop, every frame traces one more ray per pixel, at a slightly different point inside the pixel, and averages it in, so edges become smooth within about a second.</li>
+        <li><strong>Tone mapping:</strong> the physical brightness spans many orders of magnitude; it is compressed with <span class="tex">1 - e^{-I}</span> and gamma-corrected for the screen.</li>
+        <li><strong>Bloom:</strong> a glow around very bright areas, made by blurring the brightest parts and adding them back. It imitates a camera lens rather than physics; set Bloom to 0 to remove it.</li>
+      </ul>
+
+      <h2>9. How we know it is right</h2>
+      <table>
+        <thead>
+          <tr><th>Check</th><th>Result</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Spin 0 against the earlier Python (NumPy) renderer, which uses a completely different method</td><td>mean difference 0.8/255 per pixel; 0.07% of pixels differ by more than 8/255</td></tr>
+          <tr><td>Traced shadow against Bardeen's exact outline, spins 0 to 0.998, three inclinations</td><td>every mismatched pixel lies on the edge, within 1.3 px of the exact curve</td></tr>
+          <tr><td>ISCO radii against published values</td><td>exact to 4 decimal places</td></tr>
+          <tr><td>Disk flux formula against direct numerical integration</td><td>agree to 5 parts in 100,000</td></tr>
+          <tr><td>Total light radiated against <span class="tex">1 - E_\text{ISCO}</span></td><td>match from 3.8% to 32.1%</td></tr>
+          <tr><td>Retrograde disk at spin 0 against the mirrored prograde disk</td><td>mean difference 1/255</td></tr>
+          <tr><td>Thick disk in the thin, opaque limit against the thin disk</td><td>difference shrinks in proportion to <span class="tex">H</span></td></tr>
+        </tbody>
+      </table>
+
+      <h2>10. What is not modelled</h2>
+      <ul>
+        <li>Light from the disk that bends back and lands on the disk again (returning radiation), and polarisation.</li>
+        <li>Gas inside the ISCO, magnetic fields and turbulence; the stripes on the disk are decorative.</li>
+        <li>Spectral lines and colour corrections from the disk's atmosphere: each ring is an ideal blackbody.</li>
+        <li>In the thick model, the gas's vertical motion and vertical temperature structure.</li>
+        <li>The real temperature: the “Temperature” slider is a free scale, because a real disk's temperature depends on the mass and feeding rate of the black hole.</li>
+      </ul>
+
+      <footer>
+        Built with TypeScript and WebGL2, no 3D library. <a href="./">Open the simulator</a>.
+      </footer>
+    </main>
+    <script type="module" src="/src/how-it-works.ts"></script>
+  </body>
+</html>
